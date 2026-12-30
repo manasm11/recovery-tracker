@@ -2,9 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { formatDate } from '../lib/format'
-import { StatusBadge } from '../components/StatusBadge'
 import { useAuth } from '../auth/AuthContext'
-import type { CallDetail, CustomerStatus, MyActivity, User } from '../lib/types'
+import { OwnerAlerts } from '../components/today/OwnerAlerts'
+import { ChequesDue } from '../components/today/ChequesDue'
+import { TargetProgress } from '../components/today/TargetProgress'
+import { ReasonChip } from '../components/marg/ReasonChip'
+import { MargAsOf } from '../components/marg/MargAsOf'
+import { fetchToday, formatINR, telHref, type TodayItem, type TodayGroup } from '../lib/marg'
+import type { CallDetail, MyActivity, User } from '../lib/types'
 
 function ActivityCard({
   activity,
@@ -130,11 +135,114 @@ function CallDetailsList({
   )
 }
 
+const GROUP_TITLES: Record<TodayGroup, string> = {
+  1: 'Promised to pay',
+  2: 'Promise broken',
+  3: 'Call date due',
+  4: 'Overdue in Marg',
+}
+
+function TodayCard({ c }: { c: TodayItem }) {
+  const tel = telHref(c.phone)
+  const overdue = c.overdue_amount ?? 0
+  return (
+    <li className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <Link
+            to={`/customers/${c.id}`}
+            className="block truncate text-sm font-semibold text-slate-900 hover:underline"
+          >
+            {c.name}
+          </Link>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <ReasonChip group={c.group} reason={c.reason} />
+            {c.monopoly_flag && (
+              <span
+                className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-700"
+                title="Ask for order"
+              >
+                Order
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          {overdue > 0 ? (
+            <>
+              <p className="text-sm font-bold text-red-700">{formatINR(overdue)}</p>
+              <p className="text-[11px] text-slate-500">
+                overdue{c.oldest_due_days != null ? ` · oldest ${c.oldest_due_days} days` : ''}
+              </p>
+            </>
+          ) : null}
+          {c.balance != null && (
+            <p className="text-xs text-slate-600">Balance {formatINR(c.balance)}</p>
+          )}
+        </div>
+      </div>
+
+      {c.last_notes && (
+        <p className="mt-2 truncate text-xs text-slate-500" title={c.last_notes}>
+          Last: {c.last_notes}
+        </p>
+      )}
+
+      <div className="mt-3 flex items-center gap-2">
+        {tel ? (
+          <a
+            href={tel}
+            className="inline-flex min-w-0 flex-1 items-center justify-center truncate rounded-md border border-emerald-600 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+          >
+            Call {c.phone}
+          </a>
+        ) : (
+          <span className="flex-1 text-xs text-slate-400">No phone</span>
+        )}
+        <Link
+          to={`/customers/${c.id}`}
+          className="whitespace-nowrap rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+        >
+          Log call
+        </Link>
+      </div>
+    </li>
+  )
+}
+
+function TodayList({ items }: { items: TodayItem[] }) {
+  // Consecutive runs of one group (the API returns them in group order).
+  const sections: { group: TodayGroup; items: TodayItem[] }[] = []
+  for (const c of items) {
+    const last = sections[sections.length - 1]
+    if (last && last.group === c.group) last.items.push(c)
+    else sections.push({ group: c.group, items: [c] })
+  }
+  return (
+    <div className="space-y-4">
+      {sections.map((sec, i) => (
+        <section key={`${sec.group}-${i}`}>
+          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            {GROUP_TITLES[sec.group] ?? ''} · {sec.items.length}
+          </h2>
+          <ul className="space-y-2">
+            {sec.items.map((c) => (
+              <TodayCard key={c.id} c={c} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
 export function Today() {
   const { user: currentUser } = useAuth()
   const isAdmin = currentUser?.role === 'admin'
 
-  const [items, setItems] = useState<CustomerStatus[]>([])
+  const [items, setItems] = useState<TodayItem[]>([])
+  const [listLoading, setListLoading] = useState(false)
+  const [listError, setListError] = useState<string | null>(null)
   const [activity, setActivity] = useState<MyActivity | null>(null)
   const [loading, setLoading] = useState(true)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
@@ -144,9 +252,18 @@ export function Today() {
   const [users, setUsers] = useState<User[]>([])
   const [viewingUserId, setViewingUserId] = useState<number | null>(null)
 
+  function loadList(userId: number | null) {
+    setListLoading(true)
+    setListError(null)
+    return fetchToday(userId)
+      .then(setItems)
+      .catch(() => setListError('Could not load the list. Reload the page to try again.'))
+      .finally(() => setListLoading(false))
+  }
+
   useEffect(() => {
     const promises: Promise<unknown>[] = [
-      api.get<CustomerStatus[]>('/api/dashboard/today').then((res) => setItems(res.data)),
+      loadList(null),
       api.get<MyActivity>('/api/dashboard/my-activity').then((res) => setActivity(res.data)),
     ]
     if (isAdmin) {
@@ -154,7 +271,7 @@ export function Today() {
         api.get<User[]>('/api/dashboard/users').then((res) => setUsers(res.data)),
       )
     }
-    Promise.all(promises).finally(() => setLoading(false))
+    Promise.allSettled(promises).finally(() => setLoading(false))
   }, [isAdmin])
 
   function loadActivity(userId: number | null) {
@@ -172,6 +289,7 @@ export function Today() {
     const uid = val === '' ? null : Number(val)
     setViewingUserId(uid)
     loadActivity(uid)
+    loadList(uid)
   }
 
   function handleSelectDate(date: string) {
@@ -200,25 +318,30 @@ export function Today() {
   return (
     <div>
       <div className="mb-5">
-        <h1 className="text-2xl font-semibold text-slate-900">Reminders for today</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">Who to call today</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Customers you need to call today, plus anyone overdue from earlier.
+          Promises first, then broken promises, call dates and overdue bills.
         </p>
+        <MargAsOf className="mt-1" />
       </div>
+
+      <OwnerAlerts />
+      <TargetProgress />
+      <ChequesDue />
 
       {loading ? (
         <p className="text-sm text-slate-500">Loading…</p>
       ) : (
         <>
           {isAdmin && users.length > 0 && (
-            <div className="mb-4 flex items-center gap-3">
-              <label className="text-sm font-medium text-slate-600">View activity for:</label>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <label className="text-sm font-medium text-slate-600">View for:</label>
               <select
                 value={viewingUserId ?? ''}
                 onChange={handleUserChange}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="">My activity</option>
+                <option value="">Me (all customers)</option>
                 {users.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.username} ({u.role})
@@ -246,11 +369,21 @@ export function Today() {
             />
           )}
 
-          {items.length === 0 ? (
+          {viewingUserName && (
+            <p className="mb-2 text-sm text-slate-600">
+              List for {viewingUserName}: their customers and unassigned ones.
+            </p>
+          )}
+
+          {listError ? (
+            <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{listError}</p>
+          ) : listLoading && items.length === 0 ? (
+            <p className="text-sm text-slate-500">Loading list…</p>
+          ) : items.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
               <p className="text-base font-medium text-slate-700">All caught up! 🎉</p>
               <p className="mt-1 text-sm text-slate-500">
-                No reminders are due today. Check the{' '}
+                Nobody needs a call today. Check the{' '}
                 <Link to="/customers" className="font-medium text-slate-900 underline">
                   customers
                 </Link>{' '}
@@ -258,59 +391,11 @@ export function Today() {
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-              <table className="min-w-full divide-y divide-slate-200">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Customer
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Phone
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Follow-up date
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Last note
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Status
-                    </th>
-                    <th className="px-4 py-3" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {items.map((c) => (
-                    <tr key={c.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3 text-sm font-medium text-slate-900">
-                        {c.name}
-                        {c.monopoly_flag && (
-                          <span className="ml-2 inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-700" title="Ask for order">
-                            Order
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-slate-600">{c.phone}</td>
-                      <td className="px-4 py-3 text-sm text-slate-600">{formatDate(c.next_date)}</td>
-                      <td className="max-w-xs truncate px-4 py-3 text-sm text-slate-500">
-                        {c.last_notes || '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={c.status} />
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Link
-                          to={`/customers/${c.id}`}
-                          className="whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-                        >
-                          Log call
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className={listLoading ? 'opacity-60' : ''}>
+              <p className="mb-2 text-xs text-slate-500">
+                {items.length} customer{items.length !== 1 ? 's' : ''}
+              </p>
+              <TodayList items={items} />
             </div>
           )}
         </>

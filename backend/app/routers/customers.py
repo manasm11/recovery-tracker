@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -18,7 +18,7 @@ from app.schemas import (
     ImportResult,
     PaginatedCustomers,
 )
-from app.services import compute_status
+from app.services import compute_status, today_ist
 
 router = APIRouter(prefix="/api/customers", tags=["customers"])
 
@@ -64,12 +64,22 @@ def list_customers(
     search: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     order_flag: bool | None = Query(default=None),
+    assigned_to: str | None = Query(default=None, pattern=r"^(me|none|\d+)$"),
+    area: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> PaginatedCustomers:
     query = _active_query(db)
+    if assigned_to == "me":
+        query = query.filter(Customer.assigned_to == user.id)
+    elif assigned_to == "none":
+        query = query.filter(Customer.assigned_to.is_(None))
+    elif assigned_to:
+        query = query.filter(Customer.assigned_to == int(assigned_to))
+    if area:
+        query = query.filter(Customer.area == area)
     if search:
         like = f"%{search.strip()}%"
         query = query.filter((Customer.name.ilike(like)) | (Customer.phone.ilike(like)))
@@ -80,7 +90,7 @@ def list_customers(
     if status_filter:
         # Status requires computing for all matching customers then filtering
         customers = query.all()
-        today = date.today()
+        today = today_ist()
         results = [compute_status(c, today) for c in customers]
         results = [r for r in results if r.status == status_filter]
         total = len(results)
@@ -89,7 +99,7 @@ def list_customers(
         # No status filter: paginate at DB level for speed
         total = query.count()
         customers = query.offset(offset).limit(limit).all()
-        today = date.today()
+        today = today_ist()
         page = [compute_status(c, today) for c in customers]
 
     return PaginatedCustomers(items=page, total=total)
@@ -107,7 +117,7 @@ def create_customer(
     db.add(customer)
     db.commit()
     db.refresh(customer)
-    return compute_status(customer, date.today())
+    return compute_status(customer, today_ist())
 
 
 @router.get("/{customer_id}", response_model=CustomerWithReminders)
@@ -140,7 +150,7 @@ def update_customer(
         customer.balance = payload.balance
     db.commit()
     db.refresh(customer)
-    return compute_status(customer, date.today())
+    return compute_status(customer, today_ist())
 
 
 @router.delete("/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -155,6 +165,7 @@ def delete_customer(
     if customer.deleted_at is not None:
         return
     customer.deleted_at = datetime.now(UTC)
+    customer.deleted_reason = "manual"  # the Marg sync never restores these
     db.commit()
 
 
@@ -170,9 +181,10 @@ def restore_customer(
     if customer.deleted_at is None:
         raise HTTPException(status_code=400, detail="Customer is not deleted")
     customer.deleted_at = None
+    customer.deleted_reason = None
     db.commit()
     db.refresh(customer)
-    return compute_status(customer, date.today())
+    return compute_status(customer, today_ist())
 
 
 @router.patch("/{customer_id}/monopoly-flag", response_model=CustomerStatus)
@@ -189,7 +201,7 @@ def toggle_monopoly_flag(
     customer.monopoly_flag = not customer.monopoly_flag
     db.commit()
     db.refresh(customer)
-    return compute_status(customer, date.today())
+    return compute_status(customer, today_ist())
 
 
 @router.post("/import", response_model=ImportResult)

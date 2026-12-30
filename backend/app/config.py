@@ -24,6 +24,17 @@ class Settings(BaseSettings):
     # CORS: comma-separated list of allowed origins.
     cors_origins: str = "*"
 
+    # Shared secret the shop PC sends as the X-Sync-Token header when it pushes
+    # Marg data (POST /api/sync/...). Empty = sync endpoints disabled (503).
+    sync_token: str = ""
+
+    # Credit period used for overdue/aging when a customer has none set.
+    default_credit_days: int = 30
+
+    # Printed on statements; set in the server env, never in the repo.
+    shop_name: str = ""
+    shop_phone: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         if self.cors_origins.strip() == "*":

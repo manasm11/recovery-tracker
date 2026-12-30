@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import { formatDate, formatDateTime, todayISO } from '../lib/format'
+import { formatDate, formatDateTime } from '../lib/format'
+import { OUTCOME_LABELS } from '../lib/calls'
+import { CallForm } from '../components/calls/CallForm'
+import { PromiseBadge } from '../components/calls/PromiseBadge'
 import { useAuth } from '../auth/AuthContext'
 import type { Contact, CustomerWithReminders, Reminder } from '../lib/types'
+import { OwnerActions } from '../components/customer/OwnerActions'
+import { AssignPanel } from '../components/customer/AssignPanel'
+import { MargPanel } from '../components/customer/MargPanel'
+import { Timeline } from '../components/customer/Timeline'
+import { ChequesPanel } from '../components/customer/ChequesPanel'
+import { ShareStatement } from '../components/customer/ShareStatement'
 
 export function CustomerDetail() {
   const { id } = useParams<{ id: string }>()
@@ -13,11 +22,6 @@ export function CustomerDetail() {
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
 
-  const [reminderDate, setReminderDate] = useState(todayISO())
-  const [notes, setNotes] = useState('')
-  const [nextDate, setNextDate] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   // Contact form state
   const [showContactForm, setShowContactForm] = useState(false)
@@ -70,48 +74,6 @@ export function CustomerDetail() {
   useEffect(() => {
     load()
   }, [load])
-
-  async function handleAddReminder(e: FormEvent) {
-    e.preventDefault()
-    setError(null)
-    if (!reminderDate) {
-      setError('Reminder date is required.')
-      return
-    }
-    if (!notes.trim()) {
-      setError('Please enter what the customer said.')
-      return
-    }
-    if (nextDate) {
-      if (nextDate <= reminderDate) {
-        setError('Next promised date must be after the reminder date.')
-        return
-      }
-      const reminder = new Date(reminderDate)
-      const next = new Date(nextDate)
-      const diffDays = Math.round((next.getTime() - reminder.getTime()) / (1000 * 60 * 60 * 24))
-      if (diffDays > 60) {
-        setError('Next promised date cannot be more than 60 days from the reminder date.')
-        return
-      }
-    }
-    setSaving(true)
-    try {
-      await api.post(`/api/customers/${id}/reminders`, {
-        reminder_date: reminderDate,
-        notes: notes.trim(),
-        next_date: nextDate || null,
-      })
-      setNotes('')
-      setNextDate('')
-      setReminderDate(todayISO())
-      await load()
-    } catch {
-      setError('Could not save the reminder. Please try again.')
-    } finally {
-      setSaving(false)
-    }
-  }
 
   async function handleDeleteReminder(reminder: Reminder) {
     if (!confirm('Delete this reminder entry? You can restore it later.')) return
@@ -330,6 +292,11 @@ export function CustomerDetail() {
         </div>
       </div>
 
+      {/* v2 panels: each owned by its own component file */}
+      <OwnerActions customer={customer} onChanged={load} />
+      <AssignPanel customer={customer} onChanged={load} />
+      <MargPanel customer={customer} onChanged={load} />
+
       {/* Contacts Section */}
       <div className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex items-center justify-between">
@@ -506,50 +473,8 @@ export function CustomerDetail() {
         <div className="lg:col-span-2">
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="text-base font-semibold text-slate-900">Log a reminder call</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Record today's call and the next date the customer promised.
-            </p>
-            <form onSubmit={handleAddReminder} className="mt-4 space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">
-                  Reminder date
-                </label>
-                <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
-                  {formatDate(reminderDate)}
-                </p>
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">
-                  What the customer said
-                </label>
-                <textarea
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  rows={3}
-                  placeholder="e.g. Promised to pay half by next Monday"
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">
-                  Next promised date
-                </label>
-                <input
-                  type="date"
-                  value={nextDate}
-                  onChange={(e) => setNextDate(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
-                />
-              </div>
-              {error && <p className="text-sm text-red-600">{error}</p>}
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
-              >
-                {saving ? 'Saving…' : 'Save reminder'}
-              </button>
-            </form>
+            <p className="mt-1 mb-4 text-sm text-slate-500">Tap what the customer said.</p>
+            <CallForm customerId={customer.id} onSaved={load} />
           </div>
         </div>
 
@@ -576,6 +501,14 @@ export function CustomerDetail() {
                           at {formatDateTime(r.created_at).split(', ')[1]}
                         </span>
                       </p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {r.outcome && r.outcome !== 'other' && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                            {OUTCOME_LABELS[r.outcome]}
+                          </span>
+                        )}
+                        {r.outcome === 'will_pay' && <PromiseBadge r={r} />}
+                      </div>
                       <p className="mt-0.5 text-xs text-slate-500">
                         Next promised:{' '}
                         <span className="font-medium text-slate-700">
@@ -648,6 +581,10 @@ export function CustomerDetail() {
           )}
         </div>
       </div>
+
+      <ChequesPanel customer={customer} onChanged={load} />
+      <ShareStatement customer={customer} onChanged={load} />
+      <Timeline customer={customer} onChanged={load} />
 
       {/* WhatsApp Send Reminder Modal */}
       {waModalContact && (

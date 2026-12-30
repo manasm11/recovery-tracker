@@ -21,6 +21,7 @@ dependencies = [
     "email-validator>=2.1.0",
     "neonize>=0.3.18",
     "qrcode[pil]>=7.4",
+    "fpdf2>=2.7.9",
 ]
 
 [project.optional-dependencies]
@@ -40,6 +41,14 @@ select = ["E", "F", "I", "UP", "B"]
 # framework's intended usage.
 ignore = ["B008"]
 
+[tool.ruff.lint.per-file-ignores]
+# One-line ALTER TABLE migration entries.
+"app/seed.py" = ["E501"]
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

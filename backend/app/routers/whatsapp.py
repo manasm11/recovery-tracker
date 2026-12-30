@@ -1,4 +1,3 @@
-from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -9,6 +8,7 @@ from app import whatsapp
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import Customer, Reminder, User
+from app.services import today_ist
 
 router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
 
@@ -116,7 +116,7 @@ def wa_send(
             if customer and customer.deleted_at is None:
                 reminder = Reminder(
                     customer_id=req.customer_id,
-                    reminder_date=date.today(),
+                    reminder_date=today_ist(),
                     notes=f"[WhatsApp] {req.message}",
                     created_by=user.id,
                 )

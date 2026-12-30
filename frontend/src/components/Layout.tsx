@@ -22,20 +22,34 @@ export function Layout() {
               </div>
               <span className="text-base font-semibold text-slate-900">Recovery Tracker</span>
             </div>
-            <nav className="flex items-center gap-1">
+            <nav className="flex flex-wrap items-center gap-1">
               <NavLink to="/" end className={navClass}>
                 Today
               </NavLink>
               <NavLink to="/customers" className={navClass}>
                 Customers
               </NavLink>
+              <NavLink to="/promises" className={navClass}>
+                Promises
+              </NavLink>
+              <NavLink to="/cheques" className={navClass}>
+                Cheques
+              </NavLink>
+              <NavLink to="/owner" className={navClass}>
+                {user?.role === 'admin' ? 'Owner desk' : 'Escalated'}
+              </NavLink>
               <NavLink to="/whatsapp" className={navClass}>
                 WhatsApp
               </NavLink>
               {user?.role === 'admin' && (
-                <NavLink to="/dashboard" className={navClass}>
-                  Dashboard
-                </NavLink>
+                <>
+                  <NavLink to="/team" className={navClass}>
+                    Team
+                  </NavLink>
+                  <NavLink to="/dashboard" className={navClass}>
+                    Dashboard
+                  </NavLink>
+                </>
               )}
             </nav>
           </div>

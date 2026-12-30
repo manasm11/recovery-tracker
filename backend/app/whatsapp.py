@@ -238,3 +238,22 @@ def send_message(phone: str, text: str) -> bool:
     except Exception:
         logger.exception("Failed to send WhatsApp message to %s", phone)
         return False
+
+
+def send_document(phone: str, data: bytes, filename: str, caption: str = "") -> bool:
+    """Send a file (e.g. a PDF) as a document. Phone: digits, country code optional."""
+    if not _state.client or not is_connected():
+        return False
+    try:
+        digits = "".join(c for c in phone if c.isdigit())
+        if not digits.startswith("91"):
+            digits = "91" + digits
+        _state.client.send_document(
+            build_jid(digits), data, caption=caption or None, filename=filename,
+            mimetype="application/pdf",
+        )
+        logger.info("WhatsApp document sent to %s", digits)
+        return True
+    except Exception:
+        logger.exception("Failed to send WhatsApp document to %s", phone)
+        return False

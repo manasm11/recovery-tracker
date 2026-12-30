@@ -6,15 +6,30 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import whatsapp
 from app.config import get_settings
 from app.database import SessionLocal
 from app.models import Contact, Customer, Reminder
-from app.routers import auth, contacts, customers, dashboard, reminders
+from app.routers import (
+    auth,
+    cheques,
+    contacts,
+    customers,
+    dashboard,
+    disputes,
+    escalations,
+    holds,
+    insights,
+    reminders,
+    statements,
+    sync,
+    team,
+)
 from app.routers import whatsapp as whatsapp_router
 from app.seed import init_db, seed_users
 
@@ -89,11 +104,30 @@ app.include_router(contacts.router)
 app.include_router(reminders.router)
 app.include_router(dashboard.router)
 app.include_router(whatsapp_router.router)
+app.include_router(escalations.router)
+app.include_router(disputes.router)
+app.include_router(holds.router)
+app.include_router(sync.router)
+app.include_router(insights.router)
+app.include_router(cheques.router)
+app.include_router(statements.router)
+app.include_router(team.router)
 
 
 @app.get("/api/health", tags=["health"])
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> JSONResponse:
+    """Real check: the DB answers `SELECT 1`. WhatsApp state is informational only."""
+    try:
+        wa = "connected" if whatsapp.is_connected() else "disconnected"
+    except Exception:  # never let the extra field fail the check
+        wa = "unknown"
+    try:
+        with SessionLocal() as session:
+            session.execute(text("SELECT 1"))
+    except Exception as exc:  # the type only: the endpoint is public, messages can carry paths
+        body = {"status": "error", "db": type(exc).__name__, "whatsapp": wa}
+        return JSONResponse(body, status_code=503)
+    return JSONResponse({"status": "ok", "db": "ok", "whatsapp": wa})
 
 
 if STATIC_DIR.is_dir():

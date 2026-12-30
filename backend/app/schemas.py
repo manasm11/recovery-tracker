@@ -28,6 +28,9 @@ class ReminderCreate(BaseModel):
     reminder_date: date | None = None
     notes: str = ""
     next_date: date | None = None
+    # Quick answer button (see models.OUTCOMES); None = old free-text behaviour.
+    outcome: str | None = None
+    promise_amount: float | None = None
 
 
 class ReminderOut(ReminderBase):
@@ -37,6 +40,10 @@ class ReminderOut(ReminderBase):
     customer_id: int
     created_at: datetime
     deleted_at: datetime | None = None
+    created_by: int | None = None
+    outcome: str | None = None
+    promise_amount: float | None = None
+    promise_status: str | None = None
 
 
 # ---- Customers ----
@@ -63,6 +70,27 @@ class CustomerOut(CustomerBase):
     deleted_at: datetime | None = None
     balance: float | None = None
     monopoly_flag: bool = False
+
+    # v2 fields (see models.Customer)
+    marg_code: str | None = None
+    area: str | None = None
+    marg_synced_at: datetime | None = None
+    credit_days: int | None = None
+    overdue_amount: float | None = None
+    oldest_due_days: int | None = None
+    aging_0_30: float | None = None
+    aging_31_60: float | None = None
+    aging_61_90: float | None = None
+    aging_90_plus: float | None = None
+    last_receipt_date: date | None = None
+    last_receipt_amount: float | None = None
+    assigned_to: int | None = None
+    on_hold: bool = False
+    hold_reason: str | None = None
+    hold_set_at: datetime | None = None
+    # True when the customer has an open escalation / open dispute.
+    escalation_open: bool = False
+    dispute_open: bool = False
 
 
 class ContactOut(BaseModel):

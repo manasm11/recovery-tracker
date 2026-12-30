@@ -5,6 +5,7 @@ import { formatDate } from '../lib/format'
 import { StatusBadge } from '../components/StatusBadge'
 import { useAuth } from '../auth/AuthContext'
 import type { CustomerStatus, CustomerStatusValue } from '../lib/types'
+import { getAreas, getUsers, inr, type TeamUser } from '../lib/team'
 
 const PAGE_SIZE = 50
 
@@ -37,7 +38,27 @@ export function Customers() {
   const [deleting, setDeleting] = useState<number | null>(null)
   const [statusFilter, setStatusFilter] = useState<CustomerStatusValue | ''>('')
   const [orderFilter, setOrderFilter] = useState(false)
+  const [assignedFilter, setAssignedFilter] = useState('')
+  const [areaFilter, setAreaFilter] = useState('')
+  const [users, setUsers] = useState<TeamUser[]>([])
+  const [areaNames, setAreaNames] = useState<string[]>([])
   const sentinelRef = useRef<HTMLDivElement>(null)
+  const extraRef = useRef({ assigned: '', area: '' })
+  const isAdmin = authUser?.role === 'admin'
+  const userName = (id: number | null) =>
+    id == null
+      ? null
+      : id === authUser?.id
+        ? 'You'
+        : (users.find((u) => u.id === id)?.username ?? 'Other')
+
+  useEffect(() => {
+    if (!isAdmin) return
+    getUsers().then(setUsers).catch(() => undefined)
+    getAreas()
+      .then((a) => setAreaNames(a.filter((x) => x.area).map((x) => x.area as string).sort()))
+      .catch(() => undefined)
+  }, [isAdmin])
 
   const hasMore = items.length < total
 
@@ -56,6 +77,8 @@ export function Customers() {
         if (searchValue) params.search = searchValue
         if (status) params.status = status
         if (orderFlag) params.order_flag = 'true'
+        if (extraRef.current.assigned) params.assigned_to = extraRef.current.assigned
+        if (extraRef.current.area) params.area = extraRef.current.area
         const { data } = await api.get<PaginatedResponse>('/api/customers', { params })
         if (append) {
           setItems((prev) => [...prev, ...data.items])
@@ -245,6 +268,47 @@ export function Customers() {
         </div>
       </div>
 
+      <div className="mb-4 flex flex-wrap gap-2">
+        <select
+          value={assignedFilter}
+          onChange={(e) => {
+            setAssignedFilter(e.target.value)
+            extraRef.current.assigned = e.target.value
+            resetAndLoad(search, statusFilter, orderFilter)
+          }}
+          className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+          aria-label="Assigned to"
+        >
+          <option value="">Assigned to: All</option>
+          <option value="me">Me</option>
+          <option value="none">Unassigned</option>
+          {users
+            .filter((u) => u.id !== authUser?.id)
+            .map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.username}
+              </option>
+            ))}
+        </select>
+        <select
+          value={areaFilter}
+          onChange={(e) => {
+            setAreaFilter(e.target.value)
+            extraRef.current.area = e.target.value
+            resetAndLoad(search, statusFilter, orderFilter)
+          }}
+          className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+          aria-label="Area"
+        >
+          <option value="">Area: All</option>
+          {areaNames.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {!loading && items.length > 0 && (
         <p className="mb-3 text-sm text-slate-500">
           Showing {items.length} of {total} customer{total !== 1 ? 's' : ''}
@@ -290,6 +354,27 @@ export function Customers() {
                     <Link to={`/customers/${c.id}`} className="hover:underline">
                       {c.name}
                     </Link>
+                    <div className="mt-1 flex flex-wrap gap-1 text-xs font-normal">
+                      {c.escalation_open && (
+                        <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-700">Escalated</span>
+                      )}
+                      {c.dispute_open && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Dispute</span>
+                      )}
+                      {c.on_hold && (
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-slate-700">On hold</span>
+                      )}
+                      {userName(c.assigned_to) && (
+                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-700">
+                          {userName(c.assigned_to)}
+                        </span>
+                      )}
+                      {c.overdue_amount != null && c.overdue_amount > 0 && (
+                        <span className="rounded-full bg-orange-50 px-2 py-0.5 text-orange-700">
+                          Overdue {inr(c.overdue_amount)}
+                        </span>
+                      )}
+                    </div>
                     {c.monopoly_flag && (
                       <span className="ml-2 inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-700" title="Ask for order">
                         Order

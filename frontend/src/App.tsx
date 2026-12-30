@@ -9,6 +9,10 @@ import { Dashboard } from './pages/Dashboard'
 import { ImportCustomers } from './pages/ImportCustomers'
 import { DeletedCustomers } from './pages/DeletedCustomers'
 import { WhatsAppSetup } from './pages/WhatsAppSetup'
+import { Owner } from './pages/Owner'
+import { Promises } from './pages/Promises'
+import { Cheques } from './pages/Cheques'
+import { Team } from './pages/Team'
 import type { JSX } from 'react'
 
 function RequireAuth({ children }: { children: JSX.Element }) {
@@ -48,6 +52,17 @@ export default function App() {
         <Route path="/customers/:id" element={<CustomerDetail />} />
         <Route path="/import" element={<ImportCustomers />} />
         <Route path="/whatsapp" element={<WhatsAppSetup />} />
+        <Route path="/promises" element={<Promises />} />
+        <Route path="/cheques" element={<Cheques />} />
+        <Route path="/owner" element={<Owner />} />
+        <Route
+          path="/team"
+          element={
+            <RequireAdmin>
+              <Team />
+            </RequireAdmin>
+          }
+        />
         <Route
           path="/dashboard"
           element={
